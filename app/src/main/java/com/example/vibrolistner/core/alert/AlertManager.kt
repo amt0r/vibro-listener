@@ -6,32 +6,38 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.PowerManager
 import com.example.vibrolistner.core.vibration.VibrationManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Manages device alerts including vibration, sound, and screen wake.
  */
-class AlertManager(
-    private val context: Context,
-    private val vibrationManager: VibrationManager
-) {
+@Singleton
+class AlertManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val vibrationManager: VibrationManager,
+) : AlertPlayer {
     private var mediaPlayer: MediaPlayer? = null
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var wakeLock: PowerManager.WakeLock? = null
 
     /**
-     * Starts continuous alerts.
-     * Wakes the screen, starts the vibration loop, and ensures the alarm sound is playing.
+     * Triggers one alert cycle: wakes the screen, fires a vibration pulse,
+     * and ensures the alarm sound is playing.
      */
-    fun startAlert() {
+    @Synchronized
+    override fun triggerAlertCycle() {
         wakeScreen()
-        vibrationManager.startVibrationLoop()
+        vibrationManager.vibrateOnce()
         playSound()
     }
 
     /**
      * Cancels any ongoing alert (vibration, sound) and releases wake locks.
      */
-    fun cancelAll() {
+    @Synchronized
+    override fun cancelAll() {
         vibrationManager.cancel()
         stopSound()
         releaseWakeLock()
@@ -44,10 +50,10 @@ class AlertManager(
         // ACQUIRE_CAUSES_WAKEUP requires one of the deprecated screen wake locks.
         wakeLock = powerManager.newWakeLock(
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-            "VibroListener::AlertWakeLock"
+            "VibroListener::AlertWakeLock",
         )
         // Acquire wake lock continuously. It will be explicitly released in cancelAll().
-        wakeLock?.acquire(10*60*1000L /*10 minutes*/)
+        wakeLock?.acquire(10 * 60 * 1000L /* 10 minutes */)
     }
 
     private fun releaseWakeLock() {
@@ -59,10 +65,9 @@ class AlertManager(
     private fun playSound() {
         try {
             if (mediaPlayer?.isPlaying == true) {
-                return // Already playing
+                return
             }
 
-            // Clean up existing instance if it's not playing but not null
             mediaPlayer?.release()
 
             val defaultAlarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -73,7 +78,7 @@ class AlertManager(
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
                 setAudioAttributes(audioAttributes)
-                isLooping = true // Loop the alarm sound until canceled
+                isLooping = true
                 prepare()
                 start()
             }

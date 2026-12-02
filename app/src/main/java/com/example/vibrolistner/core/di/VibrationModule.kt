@@ -1,30 +1,30 @@
 package com.example.vibrolistner.core.di
 
-import android.content.Context
-import com.example.vibrolistner.core.vibration.VibrationManager
+import com.example.vibrolistner.core.alert.AlertManager
+import com.example.vibrolistner.core.alert.AlertPlayer
+import com.example.vibrolistner.core.alert.AudioStateProvider
+import com.example.vibrolistner.core.data.MonitoringPreferencesRepository
+import com.example.vibrolistner.core.data.MonitoringStateSource
+import com.example.vibrolistner.core.system.SystemAudioStateProvider
+import dagger.Binds
 import dagger.Module
-import dagger.Provides
 import dagger.hilt.InstallIn
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-object VibrationModule {
+abstract class VibrationModule {
 
-    @Provides
+    @Binds
     @Singleton
-    fun provideVibrationManager(@ApplicationContext context: Context): VibrationManager {
-        return VibrationManager(context)
-    }
+    abstract fun bindAlertPlayer(impl: AlertManager): AlertPlayer
 
-    @Provides
+    @Binds
     @Singleton
-    fun provideAlertManager(
-        @ApplicationContext context: Context,
-        vibrationManager: VibrationManager
-    ): com.example.vibrolistner.core.alert.AlertManager {
-        return com.example.vibrolistner.core.alert.AlertManager(context, vibrationManager)
-    }
+    abstract fun bindAudioStateProvider(impl: SystemAudioStateProvider): AudioStateProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindMonitoringStateSource(impl: MonitoringPreferencesRepository): MonitoringStateSource
 }

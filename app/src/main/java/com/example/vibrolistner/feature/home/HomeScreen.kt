@@ -1,10 +1,7 @@
 package com.example.vibrolistner.feature.home
 
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -27,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vibrolistner.core.database.KeywordEntity
+import com.example.vibrolistner.core.system.SystemStatusHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,10 +68,10 @@ fun HomeScreen(
 
     // Permission checks
     var isNotificationListenerEnabled by remember {
-        mutableStateOf(isNotificationListenerEnabled(context))
+        mutableStateOf(SystemStatusHelper.isNotificationListenerEnabled(context))
     }
     var isBatteryOptimizationIgnored by remember {
-        mutableStateOf(isBatteryOptimizationIgnored(context))
+        mutableStateOf(SystemStatusHelper.isBatteryOptimizationIgnored(context))
     }
 
     Scaffold(
@@ -101,9 +102,17 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Permission Status Cards
+            // Background monitoring master switch
             item {
                 Spacer(modifier = Modifier.height(4.dp))
+                MonitoringControlCard(
+                    isEnabled = uiState.isMonitoringEnabled,
+                    onToggle = { viewModel.setMonitoringEnabled(it) },
+                )
+            }
+
+            // Permission Status Cards
+            item {
                 PermissionCard(
                     title = "Notification Listener Access",
                     description = if (isNotificationListenerEnabled) {
@@ -119,7 +128,7 @@ fun HomeScreen(
                         )
                     },
                     onResume = {
-                        isNotificationListenerEnabled = isNotificationListenerEnabled(context)
+                        isNotificationListenerEnabled = SystemStatusHelper.isNotificationListenerEnabled(context)
                     },
                 )
             }
@@ -142,7 +151,7 @@ fun HomeScreen(
                         context.startActivity(intent)
                     },
                     onResume = {
-                        isBatteryOptimizationIgnored = isBatteryOptimizationIgnored(context)
+                        isBatteryOptimizationIgnored = SystemStatusHelper.isBatteryOptimizationIgnored(context)
                     },
                 )
             }
@@ -188,6 +197,73 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(80.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun MonitoringControlCard(
+    isEnabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isEnabled) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ),
+        onClick = { onToggle(!isEnabled) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isEnabled) {
+                    Icons.Filled.NotificationsActive
+                } else {
+                    Icons.Filled.NotificationsOff
+                },
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = if (isEnabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isEnabled) "Background Monitoring: On" else "Background Monitoring: Paused",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (isEnabled) {
+                        "Active — checking incoming notifications for keywords."
+                    } else {
+                        "Paused — all background checks and alarms are stopped."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isEnabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = isEnabled,
+                onCheckedChange = onToggle,
+            )
         }
     }
 }
@@ -295,20 +371,4 @@ private fun KeywordItem(
             }
         }
     }
-}
-
-/** Checks if this app's NotificationListenerService is enabled in system settings. */
-private fun isNotificationListenerEnabled(context: Context): Boolean {
-    val componentName = ComponentName(context, com.example.vibrolistner.service.KeywordNotificationListenerService::class.java)
-    val enabledListeners = Settings.Secure.getString(
-        context.contentResolver,
-        "enabled_notification_listeners",
-    ) ?: return false
-    return enabledListeners.contains(componentName.flattenToString())
-}
-
-/** Checks if the app is ignoring battery optimizations. */
-private fun isBatteryOptimizationIgnored(context: Context): Boolean {
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
 }

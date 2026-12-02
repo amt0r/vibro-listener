@@ -12,11 +12,12 @@ Never miss a critical notification again.
 
 ## ✨ Features
 
-- **Keyword-Based Notification Matching** — Define keywords to watch for across notification title, body, package name, and ticker text (case-insensitive)
-- **Persistent Alarm** — Loops the device's default alarm sound using `USAGE_ALARM` to bypass Silent & DND modes
-- **Continuous Vibration** — Repeating vibration pattern (2s on / 4s off) with alarm-level priority
+- **Background Monitoring Toggle** — Pause or resume all background notification checks and alarms with a single switch on the home screen
+- **Keyword-Based Notification Matching** — Define keywords to watch for across notification title, body, big text, messaging style messages, package name, and ticker text (case-insensitive)
+- **Persistent Alarm with Shade Verification** — Loops the device's default alarm sound and vibration (2s on / 4s off) using `USAGE_ALARM` to bypass Silent & DND modes, verifying before each cycle that the triggering notification is still present in the shade
+- **Call & Ongoing Event Filtering** — Ignores ongoing notifications (such as voice message players or active calls) and suppresses alarms while a phone or VoIP call is active
 - **Screen Wake** — Automatically wakes and lights up the screen when a match is detected
-- **Auto-Stop** — Alarm auto-cancels after 5 minutes or when the triggering notification is dismissed
+- **Auto-Stop** — Alarm auto-cancels after 5 minutes, when the triggering notification is dismissed, or when monitoring is paused
 - **Keyword Management** — Add and delete monitored keywords with a clean Material 3 UI, backed by a local Room database
 - **Permission Diagnostics** — In-app status cards guide you through enabling Notification Listener access and battery optimization exemptions
 
@@ -71,21 +72,26 @@ com.example.vibrolistner/
 │   └── KeywordNotificationListenerService.kt  # Core notification listener
 ├── core/
 │   ├── alert/
-│   │   ├── AlertCoordinator.kt             # Alert lifecycle, timeouts (5 min)
-│   │   └── AlertManager.kt                 # Hardware: MediaPlayer, WakeLock, Vibration
+│   │   ├── AlertCoordinator.kt             # Coordinated alarm loop, shade checks & timeouts
+│   │   ├── AlertManager.kt                 # Hardware: MediaPlayer, WakeLock, Vibration
+│   │   └── AlertPlayer.kt                  # Abstractions for alert playback & audio state
 │   ├── vibration/
 │   │   └── VibrationManager.kt             # Low-level vibration via VibratorManager
 │   ├── domain/
-│   │   └── NotificationMatchUseCase.kt     # Keyword matching logic
+│   │   └── NotificationMatchUseCase.kt     # Keyword matching & ongoing/call filtering
 │   ├── data/
-│   │   └── KeywordRepository.kt            # Repository over Room DAO
+│   │   ├── KeywordRepository.kt            # Repository over Room DAO
+│   │   └── MonitoringPreferencesRepository.kt # Persisted background monitoring toggle
+│   ├── system/
+│   │   ├── SystemAudioStateProvider.kt     # Call/communication audio mode check
+│   │   └── SystemStatusHelper.kt           # Permission & system status helpers
 │   ├── database/
 │   │   ├── AppDatabase.kt                  # Room database definition
 │   │   ├── KeywordDao.kt                   # DAO (getAllKeywords Flow, insert, delete)
 │   │   └── KeywordEntity.kt               # Entity: keywords(id, keyword)
 │   └── di/
 │       ├── DatabaseModule.kt               # Hilt: AppDatabase & KeywordDao
-│       └── VibrationModule.kt              # Hilt: VibrationManager & AlertManager
+│       └── VibrationModule.kt              # Hilt bindings for alert & monitoring interfaces
 └── ui/theme/                               # Material 3 theme (colors, typography)
 ```
 

@@ -1,18 +1,23 @@
 package com.example.vibrolistner.service
 
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.example.vibrolistner.core.alert.AlertCoordinator
 import com.example.vibrolistner.core.data.KeywordRepository
+import com.example.vibrolistner.core.data.MonitoringPreferencesRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -25,10 +30,12 @@ class KeywordNotificationListenerService : NotificationListenerService() {
     @InstallIn(SingletonComponent::class)
     interface ServiceEntryPoint {
         fun keywordRepository(): KeywordRepository
+        fun monitoringPreferencesRepository(): MonitoringPreferencesRepository
         fun alertCoordinator(): AlertCoordinator
     }
 
     private lateinit var repository: KeywordRepository
+    private lateinit var monitoringPreferencesRepository: MonitoringPreferencesRepository
     private lateinit var alertCoordinator: AlertCoordinator
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -36,6 +43,13 @@ class KeywordNotificationListenerService : NotificationListenerService() {
     @Volatile
     private var currentKeywords: List<String> = emptyList()
 
+    @Volatile
+    private var isMonitoringEnabled: Boolean = true
+
+    @Volatile
+    private var isListenerBound: Boolean = false
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun onCreate() {
         super.onCreate()
         val entryPoint = EntryPointAccessors.fromApplication(
@@ -43,31 +57,75 @@ class KeywordNotificationListenerService : NotificationListenerService() {
             ServiceEntryPoint::class.java,
         )
         repository = entryPoint.keywordRepository()
+        monitoringPreferencesRepository = entryPoint.monitoringPreferencesRepository()
         alertCoordinator = entryPoint.alertCoordinator()
 
-        // Continuously collect keywords from the database
+        alertCoordinator.setActiveNotificationKeysProvider { getSafeActiveNotificationKeys() }
+
         serviceScope.launch {
-            repository.getAllKeywords().collectLatest { keywords ->
-                currentKeywords = keywords.map { it.keyword.lowercase() }
-                // We do not re-evaluate active notifications dynamically here to keep it simple,
-                // or we could delegate a full re-evaluation to AlertCoordinator.
-                // For battery/CPU reasons, only evaluating on POST is usually sufficient.
+            monitoringPreferencesRepository.isMonitoringEnabled
+                .flatMapLatest { enabled ->
+                    isMonitoringEnabled = enabled
+                    if (enabled) {
+                        repository.getAllKeywords()
+                    } else {
+                        currentKeywords = emptyList()
+                        alertCoordinator.cancelAllAlerts()
+                        emptyFlow()
+                    }
+                }
+                .collectLatest { keywords ->
+                    currentKeywords = keywords.map { it.keyword.lowercase() }
+                }
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        isListenerBound = true
+        if (!isMonitoringEnabled) return
+
+        val keywords = currentKeywords
+        if (keywords.isNotEmpty()) {
+            try {
+                activeNotifications?.forEach { sbn ->
+                    alertCoordinator.evaluateNotification(sbn, keywords)
+                }
+            } catch (_: Exception) {
+                // Ignore if system temporarily denies access during bind transition
             }
         }
     }
 
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isListenerBound = false
+        requestRebind(ComponentName(this, KeywordNotificationListenerService::class.java))
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        // Delegate to AlertCoordinator which handles background matching and timeout
+        if (!isMonitoringEnabled) return
         alertCoordinator.evaluateNotification(sbn, currentKeywords)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        // Delegate removal to AlertCoordinator
+        if (!isMonitoringEnabled) return
         alertCoordinator.stopAlertFor(sbn.key)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        isListenerBound = false
+        alertCoordinator.setActiveNotificationKeysProvider(null)
         serviceScope.cancel()
+    }
+
+    private fun getSafeActiveNotificationKeys(): Set<String>? {
+        if (!isListenerBound) return null
+        return try {
+            activeNotifications?.map { it.key }?.toSet()
+        } catch (_: Exception) {
+            null
+        }
     }
 }
